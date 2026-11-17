@@ -228,8 +228,14 @@ where
             HeaderValue::from_static(UI_CACHE_CONTROL),
         ));
 
+    // Every commit link serves the same page: the gallery reads the revision
+    // from the path, so a link keeps working without server-side routing.
     let index = Router::new()
         .route_service("/", ServeFile::new(static_root.join("index.html")))
+        .route_service(
+            "/commit/{sha}",
+            ServeFile::new(static_root.join("index.html")),
+        )
         .layer(SetResponseHeaderLayer::overriding(
             header::CACHE_CONTROL,
             HeaderValue::from_static(UI_CACHE_CONTROL),
@@ -798,6 +804,40 @@ mod tests {
             response.headers().get(header::CACHE_CONTROL),
             Some(&axum::http::HeaderValue::from_static(UI_CACHE_CONTROL))
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_commit_link_serves_the_gallery_page() -> Result<()> {
+        let dir = static_root_fixture()?;
+
+        let response = fetch(static_router(dir.path()), "/commit/abc1234").await;
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(body_string(response).await?, "<h1>gallery</h1>");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_commit_link_must_be_revalidated() -> Result<()> {
+        let dir = static_root_fixture()?;
+
+        let response = fetch(static_router(dir.path()), "/commit/abc1234").await;
+
+        assert_eq!(
+            response.headers().get(header::CACHE_CONTROL),
+            Some(&axum::http::HeaderValue::from_static(UI_CACHE_CONTROL))
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_commit_link_with_extra_segments_is_not_found() -> Result<()> {
+        let dir = static_root_fixture()?;
+
+        let response = fetch(static_router(dir.path()), "/commit/abc1234/extra").await;
+
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
         Ok(())
     }
 

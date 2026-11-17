@@ -157,6 +157,12 @@ body {
     display: none;
 }
 
+/* The latest button stays in place on the newest commit, dimmed */
+.pill-button:disabled {
+    cursor: default;
+    opacity: 0.4;
+}
+
 .pill-button[aria-pressed="true"] {
     background: color-mix(in srgb, currentColor 34%, transparent);
 }

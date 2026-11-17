@@ -15,6 +15,9 @@ const DEFAULT_STYLE = 'plain';
 const STORAGE_KEY = 'lolcommits.style';
 const STRIP_SIZE = 5;
 const TICKER_SIZE = 10;
+// A commit link names the revision in the path, so the shown commit can be
+// linked to and survives a reload.
+const COMMIT_PATH = /^\/commit\/([0-9a-f]+)$/i;
 // A swipe counts as navigation once it travels this far horizontally and this
 // many times further than it travels vertically, so scrolls are left alone.
 const SWIPE_MIN_DISTANCE = 40;
@@ -109,6 +112,28 @@ function imageUrl(image) {
     return `/images/${encodeURIComponent(image.filename)}`;
 }
 
+function revisionFromPath() {
+    const match = location.pathname.match(COMMIT_PATH);
+    return match ? match[1].toLowerCase() : null;
+}
+
+// A short revision matches too, so a hash copied from `git log` works.
+function indexOfRevision(revision) {
+    if (!revision) return -1;
+    return state.images.findIndex(image => image.revision.toLowerCase().startsWith(revision));
+}
+
+// Keeps the address bar on the shown commit. Replace is for changes the user
+// did not ask for (first render, list refresh); navigation pushes an entry, so
+// Back and Forward walk the commits they visited.
+function syncUrl(replace) {
+    const image = state.images[state.index];
+    if (!image) return;
+    const path = `/commit/${encodeURIComponent(image.revision)}`;
+    if (location.pathname === path) return;
+    history[replace ? 'replaceState' : 'pushState']({ revision: image.revision }, '', path);
+}
+
 // With skipStrips, elements inside a [data-strip] are left alone: they belong
 // to their frame's commit, not to the current one.
 function bindCommit(root, image, index, skipStrips) {
@@ -182,6 +207,7 @@ function renderTicker(root) {
 function renderCounter() {
     document.getElementById('counterText').textContent = `${state.index + 1} / ${state.images.length}`;
     document.getElementById('newImagesBadge').hidden = state.newImages === 0;
+    document.getElementById('latestButton').disabled = state.index === 0;
 }
 
 function preloadAround(index) {
@@ -208,16 +234,18 @@ function render() {
     preloadAround(state.index);
 }
 
-function show(index) {
+function show(index, { push = true } = {}) {
     if (index < 0 || index >= state.images.length) return;
     state.index = index;
     state.newImages = 0;
     render();
+    if (push) syncUrl(false);
 }
 
 // images are sorted newest first, so a higher index is older
 const older = () => show(state.index + 1);
 const newer = () => show(state.index - 1);
+const latest = () => show(0);
 
 function toggleInfo() {
     state.infoOn = !state.infoOn;
@@ -429,6 +457,12 @@ function setupKeys() {
                 e.preventDefault();
                 newer();
                 break;
+            case 'g':
+                // Caps Lock also reports an upper-case g; the binding is Shift+G
+                if (!e.shiftKey) break;
+                e.preventDefault();
+                latest();
+                break;
             case ' ':
                 // Space presses the picker's buttons; a clicked nav button keeps
                 // focus, so exempting every button would break the toggle
@@ -438,6 +472,19 @@ function setupKeys() {
                 break;
         }
     });
+}
+
+// Back and Forward move between the commits the browser recorded. An entry we
+// did not write leaves the gallery, so there is nothing to show for it.
+function setupHistory() {
+    window.addEventListener('popstate', () => {
+        const index = indexOfRevision(revisionFromPath());
+        if (index >= 0) show(index, { push: false });
+    });
+}
+
+function setupLatestButton() {
+    document.getElementById('latestButton').addEventListener('click', latest);
 }
 
 // Touch devices have no arrow keys. A swipe moves the gallery as if it were
@@ -495,15 +542,16 @@ async function loadConfig() {
     }
 }
 
-// Keeps the displayed commit when the list changes under it.
-async function loadImages() {
+// Keeps the displayed commit when the list changes under it. `revision` is the
+// commit named by the page's own URL, which wins over the current index.
+async function loadImages(revision) {
     const response = await fetch('/api/images');
     if (!response.ok) throw new Error(`GET /api/images returned ${response.status}`);
     const images = await response.json();
     // Read after the await: a navigation during the fetch must not be undone
-    const shown = state.images[state.index]?.revision;
+    const shown = revision ?? state.images[state.index]?.revision;
     state.images = images;
-    const found = shown ? state.images.findIndex(image => image.revision === shown) : -1;
+    const found = indexOfRevision(shown);
     state.index = found >= 0 ? found : Math.min(state.index, Math.max(state.images.length - 1, 0));
 }
 
@@ -541,6 +589,9 @@ function setupSSE() {
         }
         if (state.activeStyle === null && state.images.length > 0) await showGallery();
         else render();
+        // The shown commit can disappear with an image cleanup, so replace the
+        // entry rather than adding one the user did not navigate to.
+        syncUrl(true);
     };
     // EventSource reconnects by itself
     events.onerror = error => console.error('SSE connection error', error);
@@ -548,19 +599,24 @@ function setupSSE() {
 
 async function boot() {
     setupKeys();
+    setupHistory();
     setupSwipes();
     setupStage();
+    setupLatestButton();
     setupPicker();
     setupInfoButton();
     loadConfig();
     try {
-        await loadImages();
+        await loadImages(revisionFromPath());
     } catch (error) {
         console.error('Could not load the image list', error);
         showError();
         setupSSE();
         return;
     }
+    // Name the shown commit in the URL, even when the page was opened without
+    // one, so the link can be copied straight away.
+    syncUrl(true);
     if (state.images.length === 0) showError();
     else await showGallery();
     setupSSE();

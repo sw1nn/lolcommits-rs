@@ -259,6 +259,38 @@ LOLCOMMITS_STATIC_ROOT=assets/static cargo run --bin lolcommitsd
 > serving `404` for the gallery. The API endpoints are unaffected. Check the
 > startup log after an upgrade if the gallery goes blank.
 
+### Gallery links and navigation
+
+Each commit has its own link, `/commit/<revision>`. The gallery reads the
+revision from the path, so the same page serves every commit link and no
+server-side lookup is needed. A short revision works too, so a hash copied from
+`git log` opens the right commit. A revision with no image left (an image
+cleanup removed it) falls back to the latest commit.
+
+The address bar follows the gallery: it always names the shown commit, so the
+link can be copied at any time. Each navigation adds a history entry, so the
+browser's Back and Forward buttons walk the commits that were visited.
+
+| Key | Action |
+| --- | --- |
+| `h` / `←` | older commit |
+| `l` / `→` | newer commit |
+| `Shift+G` | latest commit |
+| `Space` | toggle commit info (Plain style only) |
+
+The `«` button in the pill jumps to the latest commit, for pointer and touch
+use.
+
+> [!NOTE]
+> Vimium maps `G` to scroll-to-bottom and consumes the key before the page sees
+> it. To use `Shift+G` with Vimium, unmap it for the gallery host in Vimium's
+> custom key mappings:
+>
+> ```
+> @include https://gallery.example.com/*
+> unmap G
+> ```
+
 ### Upload authentication
 
 `POST /api/upload` requires an OpenID Connect access token issued to the
