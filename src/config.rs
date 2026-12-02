@@ -181,8 +181,106 @@ pub struct ClientConfig {
 
     pub server_upload_timeout_secs: u64,
 
-    /// Show a desktop notification when an upload completes.
-    pub desktop_notifications: bool,
+    /// When a desktop notification is raised.
+    pub desktop_notifications: NotificationPolicy,
+}
+
+/// When `lolcommits-ctl upload` raises desktop notifications.
+///
+/// Parsed from `desktop_notifications`, which takes `true`, `false` or the
+/// string `"on-failure"`. The two booleans keep their original meaning, so a
+/// configuration written before this type existed still loads.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum NotificationPolicy {
+    /// Never notify, whatever the outcome.
+    Off,
+    /// Notify after a successful upload, and when the session has expired.
+    #[default]
+    OnSuccess,
+    /// Notify on every failure, and stay silent on success.
+    OnFailure,
+}
+
+/// The string form of [`NotificationPolicy::OnFailure`], as written in the
+/// config file.
+const ON_FAILURE_VALUE: &str = "on-failure";
+
+impl NotificationPolicy {
+    /// Whether a successful upload deserves a notification.
+    pub fn notifies_success(self) -> bool {
+        matches!(self, Self::OnSuccess)
+    }
+
+    /// Whether a failure that is not an expired session deserves a
+    /// notification.
+    pub fn notifies_failure(self) -> bool {
+        matches!(self, Self::OnFailure)
+    }
+
+    /// Whether a missing login deserves a notification.
+    ///
+    /// This covers both a stored session that has expired and a machine that
+    /// was never logged in: uploads stay broken until the user runs
+    /// `lolcommits-ctl login`, and an unattended git hook gives no other sign.
+    pub fn notifies_login_required(self) -> bool {
+        !matches!(self, Self::Off)
+    }
+}
+
+impl Serialize for NotificationPolicy {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Off => serializer.serialize_bool(false),
+            Self::OnSuccess => serializer.serialize_bool(true),
+            Self::OnFailure => serializer.serialize_str(ON_FAILURE_VALUE),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for NotificationPolicy {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct PolicyVisitor;
+
+        impl serde::de::Visitor<'_> for PolicyVisitor {
+            type Value = NotificationPolicy;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                write!(formatter, "true, false or {ON_FAILURE_VALUE:?}")
+            }
+
+            fn visit_bool<E>(self, enabled: bool) -> std::result::Result<Self::Value, E> {
+                Ok(if enabled {
+                    NotificationPolicy::OnSuccess
+                } else {
+                    NotificationPolicy::Off
+                })
+            }
+
+            fn visit_str<E>(self, value: &str) -> std::result::Result<Self::Value, E>
+            where
+                E: serde::de::Error,
+            {
+                if value == ON_FAILURE_VALUE {
+                    return Ok(NotificationPolicy::OnFailure);
+                }
+
+                Err(E::custom(format!(
+                    "unknown desktop_notifications value {value:?}, expected true, false or {ON_FAILURE_VALUE:?}"
+                )))
+            }
+        }
+
+        // `deserialize_any` keeps the type error intact for a value that is
+        // neither a bool nor a string, instead of reporting an untagged-enum
+        // mismatch that names nothing the user can act on.
+        deserializer.deserialize_any(PolicyVisitor)
+    }
 }
 
 /// Deserialization shim for [`ClientConfig`] that also accepts the legacy
@@ -206,8 +304,8 @@ struct ClientConfigRepr {
     #[serde(default = "default_server_upload_timeout_secs")]
     server_upload_timeout_secs: u64,
 
-    #[serde(default = "default_desktop_notifications")]
-    desktop_notifications: bool,
+    #[serde(default)]
+    desktop_notifications: NotificationPolicy,
 }
 
 impl From<ClientConfigRepr> for ClientConfig {
@@ -359,10 +457,6 @@ fn default_server_upload_timeout_secs() -> u64 {
     30
 }
 
-fn default_desktop_notifications() -> bool {
-    true
-}
-
 fn default_images_dir() -> String {
     "/var/lib/lolcommits/images".to_string()
 }
@@ -426,7 +520,7 @@ impl Default for ClientConfig {
             camera_warmup_frames: default_camera_warmup_frames(),
             server_url: default_server_url(),
             server_upload_timeout_secs: default_server_upload_timeout_secs(),
-            desktop_notifications: default_desktop_notifications(),
+            desktop_notifications: NotificationPolicy::default(),
         }
     }
 }
@@ -586,14 +680,22 @@ mod tests {
         assert_eq!(client.camera_devices.len(), 1);
         assert_eq!(client.camera_devices[0].device, "0");
         assert_eq!(client.camera_warmup_frames, 3);
-        assert!(client.desktop_notifications);
+        assert_eq!(client.desktop_notifications, NotificationPolicy::OnSuccess);
     }
 
     #[test]
-    fn test_desktop_notifications_default_on_when_key_absent() -> Result<()> {
+    fn test_desktop_notifications_default_to_success_when_key_absent() -> Result<()> {
         let client: ClientConfig = toml::from_str(r#"server_url = "http://example.com""#)?;
 
-        assert!(client.desktop_notifications);
+        assert_eq!(client.desktop_notifications, NotificationPolicy::OnSuccess);
+        Ok(())
+    }
+
+    #[test]
+    fn test_desktop_notifications_true_means_success() -> Result<()> {
+        let client: ClientConfig = toml::from_str("desktop_notifications = true")?;
+
+        assert_eq!(client.desktop_notifications, NotificationPolicy::OnSuccess);
         Ok(())
     }
 
@@ -601,21 +703,83 @@ mod tests {
     fn test_desktop_notifications_can_be_turned_off() -> Result<()> {
         let client: ClientConfig = toml::from_str("desktop_notifications = false")?;
 
-        assert!(!client.desktop_notifications);
+        assert_eq!(client.desktop_notifications, NotificationPolicy::Off);
+        Ok(())
+    }
+
+    #[test]
+    fn test_desktop_notifications_accepts_on_failure() -> Result<()> {
+        let client: ClientConfig = toml::from_str(r#"desktop_notifications = "on-failure""#)?;
+
+        assert_eq!(client.desktop_notifications, NotificationPolicy::OnFailure);
+        Ok(())
+    }
+
+    #[test]
+    fn test_desktop_notifications_rejects_an_unknown_value() -> Result<()> {
+        let result = toml::from_str::<ClientConfig>(r#"desktop_notifications = "sometimes""#);
+
+        let Err(error) = result else {
+            panic!("an unknown policy must not be ignored");
+        };
+
+        assert!(
+            error
+                .to_string()
+                .contains("expected true, false or \"on-failure\""),
+            "error should name the accepted values: {error}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn test_desktop_notifications_rejects_a_wrong_type() -> Result<()> {
+        let result = toml::from_str::<ClientConfig>("desktop_notifications = 1");
+
+        let Err(error) = result else {
+            panic!("an integer policy must not be accepted");
+        };
+        let message = error.to_string();
+
+        assert!(
+            message.contains("expected true, false or \"on-failure\""),
+            "error should name the accepted values: {message}"
+        );
         Ok(())
     }
 
     #[test]
     fn test_desktop_notifications_round_trip_through_toml() -> Result<()> {
-        let client = ClientConfig {
-            desktop_notifications: false,
-            ..Default::default()
-        };
+        for policy in [
+            NotificationPolicy::Off,
+            NotificationPolicy::OnSuccess,
+            NotificationPolicy::OnFailure,
+        ] {
+            let client = ClientConfig {
+                desktop_notifications: policy,
+                ..Default::default()
+            };
 
-        let round_tripped: ClientConfig = toml::from_str(&toml::to_string(&client)?)?;
+            let round_tripped: ClientConfig = toml::from_str(&toml::to_string(&client)?)?;
 
-        assert!(!round_tripped.desktop_notifications);
+            assert_eq!(round_tripped.desktop_notifications, policy);
+        }
         Ok(())
+    }
+
+    #[test]
+    fn test_notification_policy_gates_each_outcome() {
+        assert!(!NotificationPolicy::Off.notifies_success());
+        assert!(!NotificationPolicy::Off.notifies_failure());
+        assert!(!NotificationPolicy::Off.notifies_login_required());
+
+        assert!(NotificationPolicy::OnSuccess.notifies_success());
+        assert!(!NotificationPolicy::OnSuccess.notifies_failure());
+        assert!(NotificationPolicy::OnSuccess.notifies_login_required());
+
+        assert!(!NotificationPolicy::OnFailure.notifies_success());
+        assert!(NotificationPolicy::OnFailure.notifies_failure());
+        assert!(NotificationPolicy::OnFailure.notifies_login_required());
     }
 
     #[test]

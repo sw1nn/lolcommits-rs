@@ -140,7 +140,7 @@ fn try_camera_formats(index: &CameraIndex) -> Result<Camera> {
 
     Err(last_error
         .map(Into::into)
-        .unwrap_or_else(|| std::io::Error::other("No compatible camera format found").into()))
+        .unwrap_or(Error::NoCompatibleCameraFormat))
 }
 
 /// Try to capture an image from a single camera device.
@@ -222,9 +222,7 @@ fn try_capture_from_device(device_config: &CameraDeviceConfig) -> Result<Dynamic
                 "Unknown panic".to_string()
             };
             tracing::error!(panic = %panic_msg, "Panic during frame decode");
-            return Err(
-                std::io::Error::other(format!("Frame decode panicked: {}", panic_msg)).into(),
-            );
+            return Err(Error::CameraFrameDecode { detail: panic_msg });
         }
     };
 

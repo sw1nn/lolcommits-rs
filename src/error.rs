@@ -104,6 +104,12 @@ pub enum Error {
     CameraBusy {
         device: String,
     },
+    /// No format in the auto-detect list could open the camera.
+    NoCompatibleCameraFormat,
+    /// Decoding the captured frame panicked inside the camera library.
+    CameraFrameDecode {
+        detail: String,
+    },
 
     ServerConnectionFailed {
         url: String,

@@ -127,7 +127,7 @@ camera_device = "0"
 # (allows the camera to adjust white balance and exposure)
 camera_warmup_frames = 3
 
-# Show a desktop notification when an upload completes
+# When to raise a desktop notification: true, false, or "on-failure"
 desktop_notifications = true
 
 # Opacity of the information overlay (0.0 = transparent, 1.0 = opaque)
@@ -166,14 +166,27 @@ If a specific font is not set, it falls back to `default_font_name`. This allows
 
 ### Notifications
 
-- **desktop_notifications**: When enabled (the default), a successful upload
-  raises a freedesktop.org desktop notification giving the repository,
-  abbreviated commit SHA and commit subject. This matters most in a git hook,
-  where `lolcommits-ctl` is otherwise silent on success. Set it to `false` under
-  `[client]` to turn notifications off.
+- **desktop_notifications**: Controls when `lolcommits-ctl upload` raises a
+  freedesktop.org desktop notification. Three values are accepted:
+
+  - `true` (the default) — notify after a successful upload, giving the
+    repository, abbreviated commit SHA and subject, and also when the session
+    has expired.
+  - `"on-failure"` — notify on every failure instead: no camera device, a busy
+    camera, a capture error, an unreachable daemon, a rejected upload, an
+    expired session. Success stays silent.
+  - `false` — never notify.
+
+  This matters most in a git hook, where `lolcommits-ctl` is otherwise silent.
+  Under `"on-failure"` a successful upload is silent.
+
+  Nothing is uploaded when the capture fails, so without `"on-failure"` a
+  missing or busy camera leaves no trace beyond the hook's stderr, which a
+  fire-and-forget hook discards. `--quiet` still exits 0 for a busy camera, but
+  `"on-failure"` then says the snapshot was skipped.
 
   Notifications are best-effort: on a machine with no notification daemon the
-  failure is logged and ignored, and the upload still reports success.
+  failure is logged and ignored, and the upload still exits with its own status.
 
 ### Visual Customization
 

@@ -18,13 +18,15 @@
 //! - **Upload error** (camera capture succeeds, connection succeeds, but server returns 4xx/5xx):
 //!   Log the error and exit with error.
 //! - **Upload success** (camera capture succeeds, server returns 2xx): Log the response body at
-//!   INFO level and show a desktop notification, unless `desktop_notifications` is off. A
+//!   INFO level and show a desktop notification, when `desktop_notifications` reports success. A
 //!   notification that cannot be shown is logged and ignored: the upload already succeeded.
 //! - **Not logged in** (no stored credentials, or the issuer refuses the refresh): Exit with
-//!   error, telling the user to run `lolcommits-ctl login`, and show a desktop notification
-//!   saying the same, unless `desktop_notifications` is off: a fire-and-forget hook discards
-//!   the terminal message. A failed refresh that was not a refusal — a network or DNS
-//!   failure — is reported as itself instead.
+//!   error, telling the user to run `lolcommits-ctl login`. The CLI shows a desktop notification
+//!   saying the same unless `desktop_notifications` is off: a fire-and-forget hook discards the
+//!   terminal message. A failed refresh that was not a refusal — a network or DNS failure — is
+//!   reported as itself instead.
+//! - **Any failure**: With `desktop_notifications = "on-failure"` the CLI reports it to the
+//!   desktop too, so an unattended hook does not lose a commit's snapshot without a trace.
 
 use crate::{
     camera,
@@ -125,14 +127,10 @@ pub fn capture_lolcommit(config: config::Config, args: CaptureArgs) -> Result<()
     tracing::debug!(bytes = png_bytes.len(), "Encoded image to PNG");
 
     // Upload to server
-    upload_to_server(&client_config, &auth_config, png_bytes, metadata).inspect_err(|error| {
-        if matches!(error, Error::NotLoggedIn) {
-            notify::login_required(&client_config);
-        }
-    })?;
+    upload_to_server(&client_config, &auth_config, png_bytes, metadata)?;
 
     notify::upload_succeeded(
-        &client_config,
+        client_config.desktop_notifications,
         &notify::Upload {
             repo_name: &repo_name,
             revision: &revision,

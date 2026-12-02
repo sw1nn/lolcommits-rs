@@ -28,9 +28,11 @@ server_url = "http://127.0.0.1:3000"
 # How long to wait for the upload to complete before giving up.
 server_upload_timeout_secs = 30
 
-# Show a desktop notification after a successful upload. Uploads normally run
-# from a git post-commit hook with logging off, so without this a success is
-# silent. Best effort: a machine with no notification daemon still exits 0.
+# When to raise a desktop notification. `true` (the default) notifies after a
+# successful upload and when the session has expired; "on-failure" notifies on
+# every failure instead and stays silent on success; false turns notifications
+# off. Best effort: a machine with no notification daemon still exits with the
+# upload's own status.
 desktop_notifications = true
 
 # Cameras are tried in order, and the first one that works is used. Each entry

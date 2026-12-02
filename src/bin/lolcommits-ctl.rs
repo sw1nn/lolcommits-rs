@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use sw1nn_lolcommits_rs::{
     capture, config,
     error::{Error, Result},
-    oidc, token_store,
+    notify, oidc, token_store,
 };
 
 /// Timeout for the OIDC endpoints. Generous: the token endpoint is polled while
@@ -50,7 +50,7 @@ struct UploadArgs {
     #[arg(long, action = clap::ArgAction::SetTrue, help = "Force upload even if SHA already exists")]
     force: bool,
 
-    #[arg(long, short, action = clap::ArgAction::SetTrue, help = "Suppress camera busy errors (exit 0 instead)")]
+    #[arg(long, short, action = clap::ArgAction::SetTrue, help = "Exit 0 instead of failing when the camera is in use")]
     quiet: bool,
 
     #[arg(long, value_name = "FILE", help = "Path to config file", value_hint = ValueHint::FilePath)]
@@ -166,6 +166,14 @@ fn upload(args: UploadArgs) -> Result<()> {
         .map(|c| c.server_url.clone())
         .unwrap_or_else(|| "server".to_owned());
 
+    // Kept for the failure notification: `capture_lolcommit` takes the whole
+    // config, and a failure must be reportable after that move.
+    let policy = config
+        .client
+        .as_ref()
+        .map(|client| client.desktop_notifications)
+        .unwrap_or_default();
+
     let capture_args = capture::CaptureArgs {
         revision: args.revision,
         force: args.force,
@@ -175,7 +183,17 @@ fn upload(args: UploadArgs) -> Result<()> {
         println!("📸 Capturing lolcommit...");
     }
 
-    match capture::capture_lolcommit(config, capture_args) {
+    let result = capture::capture_lolcommit(config, capture_args);
+
+    // Failure notifications are raised here rather than inside the capture: the
+    // error, whatever its origin, reaches the CLI before it is printed or
+    // turned into an exit code. `--quiet` only changes the exit code: a busy
+    // camera is still a missing snapshot, so `on-failure` still reports it.
+    if let Err(error) = &result {
+        notify::failure(policy, error);
+    }
+
+    match result {
         Ok(()) => {
             if !tracing::enabled!(tracing::Level::INFO) {
                 println!(
