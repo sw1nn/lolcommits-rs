@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v6.6.1 - 2026-12-02
+#### Bug Fixes
+- (**opencv**) build against OpenCV 5.1 - (68d7a0c) - Neale Swinnerton
+
+- - -
+
 ## v6.6.0 - 2026-12-02
 #### Features
 - (**client**) add on-failure desktop notifications - (de21787) - Neale Swinnerton
