@@ -37,6 +37,50 @@ where
     )
 }
 
+/// Wrapper around OpenCV's blob_from_image to handle API differences between
+/// versions. OpenCV 5.1 added an interpolation argument; INTER_LINEAR is its
+/// default and matches the 4.x and 5.0 behaviour.
+#[cfg(not(blob_from_image_interp))]
+fn blob_from_image<I>(
+    image: &I,
+    scalefactor: f64,
+    size: Size,
+    mean: Scalar,
+    swap_rb: bool,
+    crop: bool,
+    ddepth: i32,
+) -> opencv::Result<Mat>
+where
+    I: opencv::core::ToInputArray,
+{
+    opencv::dnn::blob_from_image(image, scalefactor, size, mean, swap_rb, crop, ddepth)
+}
+
+#[cfg(blob_from_image_interp)]
+fn blob_from_image<I>(
+    image: &I,
+    scalefactor: f64,
+    size: Size,
+    mean: Scalar,
+    swap_rb: bool,
+    crop: bool,
+    ddepth: i32,
+) -> opencv::Result<Mat>
+where
+    I: opencv::core::ToInputArray,
+{
+    opencv::dnn::blob_from_image(
+        image,
+        scalefactor,
+        size,
+        mean,
+        swap_rb,
+        crop,
+        ddepth,
+        INTER_LINEAR,
+    )
+}
+
 /// Wrapper around OpenCV's read_net_from_onnx to handle API differences between versions
 /// OpenCV 5 adds an engine selector; ENGINE_AUTO is its default and matches the 4.x behaviour.
 ///
@@ -243,7 +287,7 @@ pub fn replace_background(
     resized.convert_to(&mut input_float, CV_32F, 1.0 / 255.0, 0.0)?;
 
     // Create blob from image - swap BGR to RGB for model
-    let blob = opencv::dnn::blob_from_image(
+    let blob = blob_from_image(
         &input_float,
         1.0,
         Size::new(320, 320),

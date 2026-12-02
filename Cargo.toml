@@ -17,7 +17,7 @@ tracing-journald = "0.3"
 derive_more = { version = "2.1", features = ["display", "from", "error"] }
 directories = "6.0"
 chrono = "0.4"
-opencv = { version = "0.100", default-features = false, features = [
+opencv = { version = "0.102", default-features = false, features = [
   "imgproc",
   "clang-runtime",
   "dnn",

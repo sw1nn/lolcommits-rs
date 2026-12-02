@@ -22,6 +22,7 @@ fn main() {
     // Declare custom cfg values for check-cfg
     println!("cargo::rustc-check-cfg=cfg(cvt_color4)");
     println!("cargo::rustc-check-cfg=cfg(cvt_color5)");
+    println!("cargo::rustc-check-cfg=cfg(blob_from_image_interp)");
 
     let version = detect_opencv_version().unwrap_or_else(|| {
         println!(
@@ -44,6 +45,12 @@ fn main() {
     } else {
         println!("cargo:rustc-cfg=cvt_color5");
         println!("cargo:warning=Using 5-parameter cvt_color (OpenCV 4.11+ API)");
+    }
+
+    // OpenCV 5.1 added an interpolation argument to dnn's blob_from_image.
+    if major > 5 || (major == 5 && minor >= 1) {
+        println!("cargo:rustc-cfg=blob_from_image_interp");
+        println!("cargo:warning=Using 8-parameter blob_from_image (OpenCV 5.1+ API)");
     }
 
     // Re-run build script if the pkg-config search path changes
