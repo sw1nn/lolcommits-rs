@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v6.6.0 - 2026-12-02
+#### Features
+- (**client**) add on-failure desktop notifications - (de21787) - Neale Swinnerton
+- (**web**) link to individual commits and jump to latest - (838e52b) - Neale Swinnerton
+#### Miscellaneous Chores
+- (**just**) require good commit signatures before a release - (369d529) - Neale Swinnerton
+
+- - -
+
 ## v6.5.0 - 2026-11-03
 #### Features
 - (**web**) navigate the gallery with horizontal swipes - (8b4c0be) - Neale Swinnerton
